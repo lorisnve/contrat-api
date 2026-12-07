@@ -1,0 +1,440 @@
+openapi: 3.0.3
+info:
+  title: Séance 5 — proposition de contrat backend
+  version: 1.1.0
+  description: |
+    Auteur : Mouedrhiri. Périmètre : les trois fiches, backend uniquement.
+    Cette PR de contrat doit être discutée et fusionnée avant tout code applicatif.
+
+    Compatibilité : GET /leaderboard et ses paramètres season/today, son tri XP,
+    ses champs, sa pagination, ses erreurs et son enveloppe frontend restent inchangés.
+    Les nouvelles routes sont additives. Les parties et scores ont leur propre classement,
+    sans convertir implicitement un score en XP. Aucun changement frontend dans cette PR.
+
+    Identité : chaque Bearer doit identifier un joueur côté serveur. Un playerId fourni
+    par le navigateur ne fait jamais autorité. Le token unique actuel est seulement une
+    identité de démonstration ; une vraie source d'identités est nécessaire en production.
+    Toute lecture ou mutation d'une partie vérifie son propriétaire ; sinon 404.
+
+    Calendrier : date civile Europe/Paris (y compris les changements d'heure).
+    Horodatages ISO 8601 UTC. Un défi est fixé pour sa date : même levelId, seed et
+    conditions pour tous les joueurs. Il ne dépend pas du joueur ni d'un tirage local.
+    La configuration du défi est persistée et partagée entre instances serveur.
+    Le choix des niveaux jouables doit être confirmé dans cette PR : le dépôt actuel
+    ne contient qu'un classement et aucun moteur de jeu ni catalogue de niveaux.
+
+    Une partie possède kind=free|daily, mode=normal|assisted et
+    status=in_progress|paused|finished. Valeurs par défaut : free et normal.
+    Pour daily, le serveur impose levelId, seed et conditions à partir du défi courant.
+    Unicité atomique (playerId, challengeDate) pour la tentative daily/normal classée,
+    réservée dès le démarrage, même après abandon ou expiration de sauvegarde.
+    Une nouvelle tentative daily/normal retourne 409 DAILY_ATTEMPT_USED.
+    Les parties assisted ne consomment pas cette tentative et ne sont jamais classées.
+    Un défi commencé avant minuit reste rattaché à sa date de départ.
+
+    Pause : état JSON opaque, taille maximale 64 Kio pour le corps HTTP complet.
+    Sauvegarde côté serveur, valable exactement 24 heures à partir de la pause.
+    Reprise autorisée seulement pour une partie paused non expirée. À expiration,
+    pause/reprise/fin retournent 410 SAVE_EXPIRED et la sauvegarde est effacée.
+    Une partie expirée ne peut pas être sauvée à nouveau pour prolonger sa durée.
+    Une partie terminée ne peut être ni reprise ni modifiée.
+    Les sauvegardes et parties survivent au redémarrage et sont accessibles depuis
+    un autre appareil avec la même identité. Une Map en mémoire ne suffit pas.
+    Les transitions concurrentes doivent être sérialisées ou conditionnelles en stockage.
+
+    Chrono normal : somme des intervalles actifs, mesurés exclusivement côté serveur
+    entre création/reprise et pause/fin. La pause ne compte pas. Aucun durationMs,
+    startedAt, score ou statut venant du client ne fait autorité.
+    En assisted : durationMs=null, pas de chrono classant ; historique conservé.
+    L'état sauvegardé est non fiable : il doit être validé par le moteur de jeu avant
+    calcul du score final. Le moteur et les règles de score ne sont pas présents dans
+    ce dépôt ; leur source doit être validée avant l'implémentation du calcul de score.
+
+    Classement des parties : uniquement normal et finished, score décroissant,
+    durationMs croissant, finishedAt croissant, puis id croissant pour un ordre stable.
+    general : meilleur résultat libre de chaque joueur ; daily : meilleur résultat
+    du défi de la date, sans mélanger les deux classements. Rangs globaux contigus.
+    Les joueurs sans résultat admissible n'y apparaissent pas.
+
+    Hub : un événement durable est créé dans la même transaction que la fin réelle
+    d'une partie. Aucun envoi à la pause/reprise. Livraison par POST /api/v1/scores
+    au hub configuré, sans modifier les champs obligatoires de son contrat v1.
+    Ajouter durationMs pour normal dès v1 ; assisted n'est jamais publié comme score
+    classant. La politique de télémétrie assisted et la future v2 (2 février, année
+    à confirmer) doivent être confirmées avec le hub : aucun faux chrono envoyé.
+    Une panne du hub n'annule pas la partie terminée : envoi pending et reprise
+    après redémarrage. L'identifiant de partie sert de clé de déduplication.
+    La répétition de finish ne crée ni second score ni second événement.
+    L'exactement-une-fois réseau exige une déduplication côté hub ; vérifier son contrat.
+    Le schéma complet du hub, son URL et son authentification ne sont pas fournis
+    dans le dépôt/PDF : ils restent à fournir dans la discussion de cette PR.
+
+    Migration additive : créer le stockage des parties/sauvegardes/tentatives/événements,
+    puis activer ces nouvelles routes après validation du contrat. Ne pas modifier le
+    classement XP existant. Les résultats anciens sans chrono restent dans l'ancien
+    classement et sont exclus du nouveau classement chronométré (aucune durée inventée).
+    Retour arrière : désactiver les nouvelles routes, conserver les données et événements
+    non livrés ; ne pas supprimer de colonne ni convertir les données existantes.
+
+    Validation attendue après fusion : compatibilité des 6 tests existants ; défi
+    identique pour deux identités ; concurrence des tentatives et transitions ; minuit
+    et changements d'heure Paris ; reprise multi-appareil après redémarrage ; expiration
+    à 24 h exactement ; contrôle propriétaire ; durée hors pause et rejet du chrono
+    client ; assisted dans historique mais absent des classements ; égalités départagées
+    par durée ; fin idempotente et reprise d'envoi hub après panne/redémarrage.
+servers:
+  - url: /api/v1
+security:
+  - playerToken: []
+paths:
+  /challenges/today:
+    get:
+      operationId: getDailyChallenge
+      summary: Défi du jour fixé par le serveur
+      responses:
+        '200':
+          description: Configuration commune à tous les joueurs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Challenge'
+        default:
+          $ref: '#/components/responses/Error'
+  /games:
+    post:
+      operationId: startGame
+      summary: Démarrer une partie et réserver sa tentative classée éventuelle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                kind:
+                  type: string
+                  enum: [free, daily]
+                  default: free
+                mode:
+                  type: string
+                  enum: [normal, assisted]
+                  default: normal
+                levelId:
+                  type: string
+                  minLength: 1
+                  description: Obligatoire pour free ; interdit pour daily.
+      responses:
+        '201':
+          $ref: '#/components/responses/Game'
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      operationId: listMyGames
+      summary: Historique du joueur authentifié, y compris les parties assistées
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [in_progress, paused, finished]
+          description: Les sauvegardes expirées sont exclues de paused.
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Historique trié par createdAt décroissant puis id croissant
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Pagination'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Game'
+        default:
+          $ref: '#/components/responses/Error'
+  /games/{gameId}:
+    parameters:
+      - $ref: '#/components/parameters/GameId'
+    get:
+      operationId: getMyGame
+      summary: Consulter sa partie et la durée serveur courante
+      responses:
+        '200':
+          $ref: '#/components/responses/Game'
+        default:
+          $ref: '#/components/responses/Error'
+  /games/{gameId}/pause:
+    parameters:
+      - $ref: '#/components/parameters/GameId'
+    post:
+      operationId: pauseGame
+      summary: Sauvegarder une partie in_progress pour 24 heures
+      requestBody:
+        $ref: '#/components/requestBodies/State'
+      responses:
+        '200':
+          $ref: '#/components/responses/Game'
+        default:
+          $ref: '#/components/responses/Error'
+  /games/{gameId}/resume:
+    parameters:
+      - $ref: '#/components/parameters/GameId'
+    post:
+      operationId: resumeGame
+      summary: Reprendre une partie paused non expirée avec son état sauvegardé
+      responses:
+        '200':
+          $ref: '#/components/responses/Game'
+        default:
+          $ref: '#/components/responses/Error'
+  /games/{gameId}/finish:
+    parameters:
+      - $ref: '#/components/parameters/GameId'
+    post:
+      operationId: finishGame
+      summary: Terminer une partie in_progress après validation du moteur serveur
+      description: Répéter sur finished retourne le même résultat sans nouvel envoi hub.
+      requestBody:
+        $ref: '#/components/requestBodies/State'
+      responses:
+        '200':
+          $ref: '#/components/responses/Game'
+        default:
+          $ref: '#/components/responses/Error'
+  /games/leaderboard:
+    get:
+      operationId: getGameLeaderboard
+      summary: Classement des scores distinct du classement XP existant
+      parameters:
+        - in: query
+          name: scope
+          schema:
+            type: string
+            enum: [general, daily]
+            default: general
+        - in: query
+          name: date
+          description: YYYY-MM-DD Europe/Paris, seulement pour daily ; aujourd'hui par défaut.
+          schema:
+            type: string
+            format: date
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Résultats classés, durée calculée côté serveur
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Pagination'
+                  - type: object
+                    required: [scope, date, items]
+                    properties:
+                      scope:
+                        type: string
+                        enum: [general, daily]
+                      date:
+                        type: string
+                        format: date
+                        nullable: true
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [rank, gameId, playerId, score, durationMs]
+                          properties:
+                            rank:
+                              type: integer
+                              minimum: 1
+                            gameId:
+                              type: string
+                            playerId:
+                              type: string
+                            score:
+                              type: integer
+                              minimum: 0
+                            durationMs:
+                              type: integer
+                              format: int64
+                              minimum: 0
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    playerToken:
+      type: http
+      scheme: bearer
+  parameters:
+    GameId:
+      in: path
+      name: gameId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Page:
+      in: query
+      name: page
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      in: query
+      name: pageSize
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+  requestBodies:
+    State:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [state]
+            properties:
+              state:
+                type: object
+                additionalProperties: true
+                description: Format métier à valider avec le moteur de jeu dans cette PR.
+  schemas:
+    Challenge:
+      type: object
+      required: [date, levelId, seed, conditions]
+      properties:
+        date:
+          type: string
+          format: date
+        levelId:
+          type: string
+        seed:
+          type: string
+        conditions:
+          type: object
+          additionalProperties: true
+    Game:
+      type: object
+      required: [id, playerId, kind, mode, status, levelId, seed, conditions, challengeDate, createdAt, durationMs, score, state, expiresAt, finishedAt, hubDelivery]
+      properties:
+        id:
+          type: string
+          format: uuid
+        playerId:
+          type: string
+        kind:
+          type: string
+          enum: [free, daily]
+        mode:
+          type: string
+          enum: [normal, assisted]
+        status:
+          type: string
+          enum: [in_progress, paused, finished]
+        levelId:
+          type: string
+        seed:
+          type: string
+        conditions:
+          type: object
+          additionalProperties: true
+        challengeDate:
+          type: string
+          format: date
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        durationMs:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+          description: Temps actif serveur courant ; null pour assisted.
+        score:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: Null avant fin ; résultat validé par le serveur ensuite.
+        state:
+          type: object
+          additionalProperties: true
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Échéance de la sauvegarde ; null hors pause.
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        hubDelivery:
+          type: string
+          enum: [not_applicable, pending, sent]
+    Pagination:
+      type: object
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalItems:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+          description: Zéro si vide ; items vide au-delà de la dernière page.
+    Error:
+      type: object
+      required: [code, message, error]
+      properties:
+        code:
+          type: string
+          enum: [BAD_REQUEST, INVALID_TOKEN, NOT_FOUND, INVALID_STATE, DAILY_ATTEMPT_USED, SAVE_EXPIRED, PAYLOAD_TOO_LARGE, RATE_LIMITED, INTERNAL_ERROR]
+        message:
+          type: string
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+        retryAfterSeconds:
+          type: integer
+          minimum: 1
+  responses:
+    Game:
+      description: État serveur de la partie appartenant au joueur authentifié
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Game'
+    Error:
+      description: |
+        400 BAD_REQUEST (JSON, paramètres, champs interdits ou état métier invalide),
+        401 INVALID_TOKEN, 404 NOT_FOUND (absent ou autre propriétaire),
+        409 INVALID_STATE ou DAILY_ATTEMPT_USED, 410 SAVE_EXPIRED,
+        413 PAYLOAD_TOO_LARGE, 429 RATE_LIMITED avec Retry-After,
+        500 INTERNAL_ERROR sans détail interne. Même code/message dans error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
