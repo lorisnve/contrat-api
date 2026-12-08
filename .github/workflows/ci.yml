@@ -1,0 +1,66 @@
+name: Backend CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'Mouedrhiri/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: api
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Types and mock response shapes match both OpenAPI files
+        run: |
+          npm run generate:contracts
+          git diff --exit-code -- generated
+
+  contract-tests:
+    name: contract-tests
+    needs: api
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements-contract.txt
+      - run: npm ci --prefix backend
+      - run: python -m pip install -r backend/requirements-contract.txt
+      - name: Real backend against legacy and game contracts
+        run: python backend/scripts/contract-tests.py
+      - name: Test reports and sanitized fixture logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-contract-reports
+          path: artifacts/contracts/
+          retention-days: 7

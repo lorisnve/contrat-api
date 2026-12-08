@@ -319,7 +319,13 @@ export interface operations {
                     mode?: "normal" | "assisted";
                     /** @description Obligatoire pour free ; interdit pour daily. */
                     levelId?: string;
-                };
+                } & ({
+                    /** @enum {unknown} */
+                    kind?: "free";
+                } | {
+                    /** @enum {unknown} */
+                    kind: "daily";
+                });
             };
         };
         responses: {

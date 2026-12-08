@@ -146,6 +146,21 @@ export function createApp(playerToken = process.env.PLAYER_TOKEN || defaultPlaye
   });
 
   if (options.games) app.use('/api/v1', gameRoutes(options.games));
+  app.use((request, response, next) => {
+    let allow: string | undefined;
+    if (request.path === '/api/v1/leaderboard') allow = 'GET, HEAD, OPTIONS';
+    else if (options.games) {
+      if (request.path === '/api/v1/games') allow = 'GET, HEAD, POST, OPTIONS';
+      else if (/^\/api\/v1\/(challenges\/today|games\/leaderboard|games\/[^/]+)$/.test(request.path)) allow = 'GET, HEAD, OPTIONS';
+      else if (/^\/api\/v1\/games\/[^/]+\/(pause|resume|finish)$/.test(request.path)) allow = 'POST, OPTIONS';
+    }
+    if (allow) {
+      response.setHeader('Allow', allow);
+      errorResponse(response, 405, 'BAD_REQUEST', 'Méthode non autorisée');
+      return;
+    }
+    next();
+  });
   app.use((_request, response) => errorResponse(response, 404, 'NOT_FOUND', 'Route introuvable'));
   const handleError: ErrorRequestHandler = (error: unknown, _request, response, _next) => {
     if (error instanceof ApiError) { errorResponse(response, error.status, error.code, error.message); return; }

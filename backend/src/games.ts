@@ -106,7 +106,7 @@ export class GameService {
       const now = this.clock();
       const daily = input.kind === 'daily' ? this.challenge(now) : undefined;
       const level = daily ?? this.engine.levels.find(l => l.levelId === input.levelId);
-      if (!level) throw new ApiError(400, 'BAD_REQUEST', 'Niveau inconnu');
+      if (!level) throw new ApiError(404, 'NOT_FOUND', 'Niveau inconnu');
       if (daily && input.mode === 'normal' && this.db.prepare(
         "SELECT id FROM games WHERE player=? AND challenge_date=? AND kind='daily' AND mode='normal'",
       ).get(playerId, daily.date)) throw new ApiError(409, 'DAILY_ATTEMPT_USED', 'Tentative classée déjà utilisée');
