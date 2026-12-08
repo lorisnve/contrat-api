@@ -1,0 +1,199 @@
+openapi: 3.0.3
+info:
+  title: Contrat API - Classement
+  version: 1.0.0
+  description: |
+    Contrat backend de l'écran Classement du hub.
+
+    Décisions prises (ambiguïtés tranchées) :
+    - Tri fixe : xp décroissant, puis pseudo croissant (insensible à la casse),
+      puis playerId croissant. Le tri n'est pas paramétrable.
+    - Égalités : pas d'ex aequo. Le rang est toujours unique et contigu (1, 2, 3...),
+      déterminé par l'ordre de tri ci-dessus.
+    - Joueur sans partie : il apparaît dans le classement avec xp = 0 et level = 1.
+    - Équipe : null si le joueur n'a pas d'équipe (affiché "—" côté front).
+    - Pagination : par page (page, pageSize). Le rang est global, pas relatif à la page.
+    - Période : "season" (saison en cours) ou "today" (depuis 00:00 Europe/Paris).
+
+servers:
+  - url: /api/v1
+
+paths:
+  /leaderboard:
+    get:
+      summary: Récupérer le classement des joueurs
+      operationId: getLeaderboard
+      security:
+        - playerToken: []
+      parameters:
+        - name: period
+          in: query
+          required: false
+          description: Période du classement (onglets "Saison" / "Aujourd'hui").
+          schema:
+            type: string
+            enum: [season, today]
+            default: season
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Classement de la période demandée (peut être vide).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Leaderboard"
+              example:
+                period: season
+                page: 1
+                pageSize: 50
+                totalItems: 11
+                totalPages: 1
+                items:
+                  - rank: 1
+                    playerId: p_101
+                    pseudo: Ishak MESSAOUDI
+                    team: null
+                    level: 3
+                    xp: 533
+                  - rank: 2
+                    playerId: p_102
+                    pseudo: Jérémy
+                    team: null
+                    level: 3
+                    xp: 496
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidToken"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+components:
+  securitySchemes:
+    playerToken:
+      type: http
+      scheme: bearer
+
+  schemas:
+    Leaderboard:
+      type: object
+      required: [period, page, pageSize, totalItems, totalPages, items]
+      properties:
+        period:
+          type: string
+          enum: [season, today]
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalItems:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+          description: 0 si le classement est vide.
+        items:
+          type: array
+          description: Page demandée, vide si page > totalPages.
+          items:
+            $ref: "#/components/schemas/LeaderboardEntry"
+
+    LeaderboardEntry:
+      type: object
+      required: [rank, playerId, pseudo, team, level, xp]
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+          description: Rang global, unique et contigu.
+        playerId:
+          type: string
+          pattern: "^p_[0-9]+$"
+        pseudo:
+          type: string
+        team:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Team"
+        level:
+          type: integer
+          minimum: 1
+        xp:
+          type: integer
+          minimum: 0
+          description: XP sur la période demandée.
+
+    Team:
+      type: object
+      required: [teamId, name]
+      properties:
+        teamId:
+          type: string
+        name:
+          type: string
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [BAD_REQUEST, INVALID_TOKEN, RATE_LIMITED]
+        message:
+          type: string
+        retryAfterSeconds:
+          type: integer
+          minimum: 1
+          description: Présent uniquement pour RATE_LIMITED.
+
+  responses:
+    BadRequest:
+      description: Paramètre invalide (period inconnue, page < 1, pageSize hors bornes).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: BAD_REQUEST
+            message: "pageSize doit être compris entre 1 et 100"
+    InvalidToken:
+      description: Jeton Bearer absent, invalide ou expiré.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: INVALID_TOKEN
+            message: "Jeton invalide ou expiré"
+    RateLimited:
+      description: Trop de requêtes.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: RATE_LIMITED
+            message: "Trop de requêtes"
+            retryAfterSeconds: 30

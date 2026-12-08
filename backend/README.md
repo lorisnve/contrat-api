@@ -32,3 +32,63 @@ npm test
 npm run build
 npm start
 ```
+
+## Parties — séance 5
+
+Node **24** est requis pour le stockage SQLite natif. Le contrat fusionné est
+[`contracts/seance-05.openapi.yaml`](contracts/seance-05.openapi.yaml), complété par
+[`docs/adr/0001-evolution-backend.md`](../docs/adr/0001-evolution-backend.md).
+
+Le classement historique fonctionne sans configuration supplémentaire. Les routes de
+parties sont activées avec `GAMES_ENABLED=true` et un `GAME_ENGINE_MODULE` pointant sur
+un module JavaScript serveur exportant `engine`. Sans ce module, le serveur refuse
+l'activation plutôt que de calculer des scores fictifs. Le module doit fournir :
+
+- `levels: [{ levelId, conditions }]` : catalogue serveur des niveaux ;
+- `validateState(game, state): boolean` : validation métier de la sauvegarde ;
+- `finalScore(game, state): number` : score entier positif ou nul, calculé et vérifié
+  côté serveur ; lever une erreur métier ou renvoyer `NaN` pour une fin illégale.
+
+L'interface exacte est `GameEngine` dans `src/games.ts`. Le module `test-support/engine.ts`
+sert exclusivement aux tests et ne doit pas être activé comme jeu de production. Le
+moteur réel et les règles de score restent à fournir par l'équipe.
+
+Le module peut aussi exporter `hub: { url, token, payload(game) }`. `payload` adapte le
+résultat au véritable contrat d'intégration v1, qui reste à fournir. Le worker ajoute
+`durationMs`, envoie un `Idempotency-Key` égal à l'identifiant de partie et conserve les
+échecs en SQLite avec un délai de reprise. Sans adaptateur hub, les scores normaux
+terminés restent `pending`. Aucun envoi réel au bac à sable n'a été validé.
+
+`PLAYER_TOKENS` accepte un objet JSON `{ "token-prive": "p_1" }` pour distinguer les
+propriétaires. `PLAYER_TOKEN` reste compatible avec l'identité de démonstration `p_9`.
+Le client ne choisit jamais son `playerId`. `DATABASE_PATH` vaut `./data/games.sqlite`
+par défaut, résolu depuis le dossier de lancement : lancer depuis `backend` et
+sauvegarder ce fichier avec son volume persistant.
+
+### Routes nouvelles
+
+Toutes utilisent le préfixe `/api/v1` et la même authentification Bearer :
+
+| Route | Usage |
+| --- | --- |
+| `GET /challenges/today` | Défi commun du jour Europe/Paris |
+| `POST /games` | `{kind, mode, levelId?}` ; `levelId` requis pour libre, interdit pour défi |
+| `GET /games?status=paused&page=1&pageSize=50` | Sauvegardes non expirées du joueur |
+| `GET /games/{id}` | État serveur de sa partie |
+| `POST /games/{id}/pause` | `{state: {...}}`, sauvegarde valable 24 h |
+| `POST /games/{id}/resume` | Sans corps, retourne l'état sauvegardé |
+| `POST /games/{id}/finish` | `{state: {...}}`, valide la fin et calcule le score |
+| `GET /games/leaderboard?scope=general` | Meilleur score libre normal de chaque joueur |
+| `GET /games/leaderboard?scope=daily&date=2026-12-08` | Classement du défi de la date |
+
+Les erreurs conservent `{code, message, error: {code, message}}`. Une tentative du jour
+déjà utilisée donne `409 DAILY_ATTEMPT_USED`, une transition illégale `409 INVALID_STATE`,
+une sauvegarde expirée `410 SAVE_EXPIRED`, une partie absente ou d'un autre propriétaire
+`404 NOT_FOUND`. Le détail des paramètres et des modèles figure dans l'OpenAPI.
+
+Le frontend conserve son écran XP existant. Les nouveaux écrans peuvent utiliser les
+types et fixtures dans `generated/` : `npm run generate:contracts` les régénère depuis
+les deux OpenAPI. Les fichiers `*.mocks.json` sont des **exemples de forme**, indexés par
+`operationId`, pas un serveur de mocks avec transitions ou une preuve de score correct.
+Le développeur frontend doit compléter les scénarios métier et son propre flag ; aucun
+fichier frontend n'est modifié ici.
