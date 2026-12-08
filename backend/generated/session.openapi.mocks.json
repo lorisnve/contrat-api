@@ -1,0 +1,17 @@
+{
+  "createSession": {
+    "method": "POST",
+    "path": "/api/session",
+    "status": 200,
+    "body": {
+      "playerId": "string",
+      "expiresAt": "2019-08-24T14:15:22Z"
+    }
+  },
+  "deleteSession": {
+    "method": "DELETE",
+    "path": "/api/session",
+    "status": 204,
+    "body": null
+  }
+}

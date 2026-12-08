@@ -53,7 +53,7 @@ L'interface exacte est `GameEngine` dans `src/games.ts`. Le module `test-support
 sert exclusivement aux tests et ne doit pas être activé comme jeu de production. Le
 moteur réel et les règles de score restent à fournir par l'équipe.
 
-Le module peut aussi exporter `hub: { url, token, payload(game) }`. `payload` adapte le
+Le module peut aussi exporter `hub: { url, gameKey, tokenForPlayer(playerId), payload(game) }`. `payload` adapte le
 résultat au véritable contrat d'intégration v1, qui reste à fournir. Le worker ajoute
 `durationMs`, envoie un `Idempotency-Key` égal à l'identifiant de partie et conserve les
 échecs en SQLite avec un délai de reprise. Sans adaptateur hub, les scores normaux
@@ -88,7 +88,24 @@ une sauvegarde expirée `410 SAVE_EXPIRED`, une partie absente ou d'un autre pro
 
 Le frontend conserve son écran XP existant. Les nouveaux écrans peuvent utiliser les
 types et fixtures dans `generated/` : `npm run generate:contracts` les régénère depuis
-les deux OpenAPI. Les fichiers `*.mocks.json` sont des **exemples de forme**, indexés par
+les OpenAPI. Les fichiers `*.mocks.json` sont des **exemples de forme**, indexés par
 `operationId`, pas un serveur de mocks avec transitions ou une preuve de score correct.
 Le développeur frontend doit compléter les scénarios métier et son propre flag ; aucun
 fichier frontend n'est modifié ici.
+
+## Sécurité et sessions
+
+Voir [`docs/securite.md`](../docs/securite.md) pour la surface complète et les limites.
+`POST /api/session` reçoit `{fsqToken}` et retourne un cookie HttpOnly après vérification.
+Le module moteur peut exporter `verifySessionToken(token)` pour valider l'identité
+auprès du véritable fournisseur ; sans cet adaptateur, seuls les tokens locaux
+configurés sont acceptés. `DELETE /api/session` révoque la session.
+
+Le frontend peut utiliser `credentials: 'include'` et, pour les écritures avec cookie,
+`Origin` autorisée et `X-Requested-With: fetch`. Il reste responsable de retirer
+`fsq_token` de son URL. Les appels Bearer actuels continuent de fonctionner.
+
+En production, fournir explicitement `CORS_ORIGIN`, et des tokens privés d'au moins
+32 caractères. Les sessions expirent après 2 h et sont invalidées au redémarrage du
+processus ; la persistance des parties n'est pas affectée. La gameKey du hub doit
+rester dans la configuration privée de l'adaptateur serveur.
