@@ -1,0 +1,181 @@
+{
+  "getDailyChallenge": {
+    "method": "GET",
+    "path": "/api/v1/challenges/today",
+    "status": 200,
+    "body": {
+      "date": "2019-08-24",
+      "levelId": "string",
+      "seed": "string",
+      "conditions": {}
+    }
+  },
+  "startGame": {
+    "method": "POST",
+    "path": "/api/v1/games",
+    "status": 201,
+    "body": {
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "playerId": "string",
+      "kind": "free",
+      "mode": "normal",
+      "status": "in_progress",
+      "levelId": "string",
+      "seed": "string",
+      "conditions": {},
+      "challengeDate": "2019-08-24",
+      "createdAt": "2019-08-24T14:15:22Z",
+      "durationMs": 0,
+      "score": 0,
+      "state": {},
+      "expiresAt": "2019-08-24T14:15:22Z",
+      "finishedAt": "2019-08-24T14:15:22Z",
+      "hubDelivery": "not_applicable"
+    }
+  },
+  "listMyGames": {
+    "method": "GET",
+    "path": "/api/v1/games",
+    "status": 200,
+    "body": {
+      "page": 1,
+      "pageSize": 1,
+      "totalItems": 0,
+      "totalPages": 0,
+      "items": [
+        {
+          "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+          "playerId": "string",
+          "kind": "free",
+          "mode": "normal",
+          "status": "in_progress",
+          "levelId": "string",
+          "seed": "string",
+          "conditions": {},
+          "challengeDate": "2019-08-24",
+          "createdAt": "2019-08-24T14:15:22Z",
+          "durationMs": 0,
+          "score": 0,
+          "state": {},
+          "expiresAt": "2019-08-24T14:15:22Z",
+          "finishedAt": "2019-08-24T14:15:22Z",
+          "hubDelivery": "not_applicable"
+        }
+      ]
+    }
+  },
+  "getMyGame": {
+    "method": "GET",
+    "path": "/api/v1/games/{gameId}",
+    "status": 200,
+    "body": {
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "playerId": "string",
+      "kind": "free",
+      "mode": "normal",
+      "status": "in_progress",
+      "levelId": "string",
+      "seed": "string",
+      "conditions": {},
+      "challengeDate": "2019-08-24",
+      "createdAt": "2019-08-24T14:15:22Z",
+      "durationMs": 0,
+      "score": 0,
+      "state": {},
+      "expiresAt": "2019-08-24T14:15:22Z",
+      "finishedAt": "2019-08-24T14:15:22Z",
+      "hubDelivery": "not_applicable"
+    }
+  },
+  "pauseGame": {
+    "method": "POST",
+    "path": "/api/v1/games/{gameId}/pause",
+    "status": 200,
+    "body": {
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "playerId": "string",
+      "kind": "free",
+      "mode": "normal",
+      "status": "in_progress",
+      "levelId": "string",
+      "seed": "string",
+      "conditions": {},
+      "challengeDate": "2019-08-24",
+      "createdAt": "2019-08-24T14:15:22Z",
+      "durationMs": 0,
+      "score": 0,
+      "state": {},
+      "expiresAt": "2019-08-24T14:15:22Z",
+      "finishedAt": "2019-08-24T14:15:22Z",
+      "hubDelivery": "not_applicable"
+    }
+  },
+  "resumeGame": {
+    "method": "POST",
+    "path": "/api/v1/games/{gameId}/resume",
+    "status": 200,
+    "body": {
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "playerId": "string",
+      "kind": "free",
+      "mode": "normal",
+      "status": "in_progress",
+      "levelId": "string",
+      "seed": "string",
+      "conditions": {},
+      "challengeDate": "2019-08-24",
+      "createdAt": "2019-08-24T14:15:22Z",
+      "durationMs": 0,
+      "score": 0,
+      "state": {},
+      "expiresAt": "2019-08-24T14:15:22Z",
+      "finishedAt": "2019-08-24T14:15:22Z",
+      "hubDelivery": "not_applicable"
+    }
+  },
+  "finishGame": {
+    "method": "POST",
+    "path": "/api/v1/games/{gameId}/finish",
+    "status": 200,
+    "body": {
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "playerId": "string",
+      "kind": "free",
+      "mode": "normal",
+      "status": "in_progress",
+      "levelId": "string",
+      "seed": "string",
+      "conditions": {},
+      "challengeDate": "2019-08-24",
+      "createdAt": "2019-08-24T14:15:22Z",
+      "durationMs": 0,
+      "score": 0,
+      "state": {},
+      "expiresAt": "2019-08-24T14:15:22Z",
+      "finishedAt": "2019-08-24T14:15:22Z",
+      "hubDelivery": "not_applicable"
+    }
+  },
+  "getGameLeaderboard": {
+    "method": "GET",
+    "path": "/api/v1/games/leaderboard",
+    "status": 200,
+    "body": {
+      "page": 1,
+      "pageSize": 1,
+      "totalItems": 0,
+      "totalPages": 0,
+      "scope": "general",
+      "date": "2019-08-24",
+      "items": [
+        {
+          "rank": 1,
+          "gameId": "string",
+          "playerId": "string",
+          "score": 0,
+          "durationMs": 0
+        }
+      ]
+    }
+  }
+}

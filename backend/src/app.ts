@@ -1,7 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
 import cors from 'cors';
-import express, { type Request, type Response } from 'express';
+import express, { type Request, type Response, type ErrorRequestHandler } from 'express';
 import { getLeaderboard, type Period } from './leaderboard.js';
+import { ApiError } from './errors.js';
+import { gameRoutes } from './game-routes.js';
+import type { GameService } from './games.js';
 
 const defaultPlayerToken = 'p_9';
 const maxPageSize = 100;
@@ -44,14 +47,29 @@ function readPositiveInteger(value: unknown): number | undefined {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-export function createApp(playerToken = process.env.PLAYER_TOKEN || defaultPlayerToken) {
+export interface AppOptions {
+  games?: GameService;
+  tokens?: Readonly<Record<string, string>>;
+  log?: (event: Record<string, unknown>) => void;
+  rateLimitMax?: number;
+}
+
+export function createApp(playerToken = process.env.PLAYER_TOKEN || defaultPlayerToken, options: AppOptions = {}) {
   const app = express();
   const rateLimits = new Map<string, RateLimitBucket>();
   const allowedOrigin = process.env.CORS_ORIGIN || 'http://localhost:5173';
   let requestsSinceCleanup = 0;
+  const tokens = options.tokens ?? { [playerToken]: 'p_9' };
+  const log = options.log ?? ((event: Record<string, unknown>) => console.info(JSON.stringify(event)));
 
   app.disable('x-powered-by');
   app.use(cors({ origin: allowedOrigin }));
+  app.use((request, response, next) => {
+    response.on('finish', () => log({ event: 'api_request',
+      behavior: request.path === '/api/v1/leaderboard' ? 'legacy' : 'games',
+      method: request.method, route: request.route?.path ?? 'unmatched', status: response.statusCode }));
+    next();
+  });
   app.use((request, response, next) => {
     const now = Date.now();
     const clientKey = request.ip ?? 'unknown';
@@ -73,7 +91,7 @@ export function createApp(playerToken = process.env.PLAYER_TOKEN || defaultPlaye
       return;
     }
 
-    if (bucket.count >= rateLimitMaxRequests) {
+    if (bucket.count >= (options.rateLimitMax ?? rateLimitMaxRequests)) {
       const retryAfterSeconds = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
       response.setHeader('Retry-After', retryAfterSeconds);
       errorResponse(response, 429, 'RATE_LIMITED', 'Trop de requêtes', retryAfterSeconds);
@@ -84,15 +102,22 @@ export function createApp(playerToken = process.env.PLAYER_TOKEN || defaultPlaye
     next();
   });
 
-  app.get('/api/v1/leaderboard', (request: Request, response: Response) => {
+  app.use('/api/v1', (request, response, next) => {
     const authorization = request.header('authorization') ?? '';
     const bearerMatch = /^Bearer\s+(.+)$/i.exec(authorization);
     const bearerToken = bearerMatch?.[1];
 
-    if (!bearerToken || !isValidToken(bearerToken, playerToken)) {
+    const entry = bearerToken && Object.entries(tokens).find(([token]) => isValidToken(bearerToken, token));
+    if (!entry) {
       errorResponse(response, 401, 'INVALID_TOKEN', 'Jeton invalide ou expiré');
       return;
     }
+    response.locals.playerId = entry[1];
+    next();
+  });
+  app.use(express.json({ limit: '64kb', strict: true }));
+
+  app.get('/api/v1/leaderboard', (request: Request, response: Response) => {
 
     const periodParam = request.query.period;
     const pageParam = request.query.page;
@@ -119,6 +144,18 @@ export function createApp(playerToken = process.env.PLAYER_TOKEN || defaultPlaye
 
     response.json(getLeaderboard(period, page, pageSize));
   });
+
+  if (options.games) app.use('/api/v1', gameRoutes(options.games));
+  app.use((_request, response) => errorResponse(response, 404, 'NOT_FOUND', 'Route introuvable'));
+  const handleError: ErrorRequestHandler = (error: unknown, _request, response, _next) => {
+    if (error instanceof ApiError) { errorResponse(response, error.status, error.code, error.message); return; }
+    const type = (error as { type?: string } | null)?.type;
+    if (type === 'entity.too.large') { errorResponse(response, 413, 'PAYLOAD_TOO_LARGE', 'Corps trop volumineux'); return; }
+    if (type === 'entity.parse.failed') { errorResponse(response, 400, 'BAD_REQUEST', 'JSON invalide'); return; }
+    log({ event: 'api_error', code: 'INTERNAL_ERROR' });
+    errorResponse(response, 500, 'INTERNAL_ERROR', 'Erreur interne');
+  };
+  app.use(handleError);
 
   return app;
 }
