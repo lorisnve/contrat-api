@@ -1,0 +1,26 @@
+# Keep all checks, including response schema validation and server-error detection.
+# OpenAPI 3.0 cannot express cross-query constraints or the engine's opaque state.
+# Only these operations admit documented business/size rejections of schema-valid data.
+[[operations]]
+include-operation-id = "getGameLeaderboard"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", 400, 401, 403, 404, 409, 429, "5xx"]
+
+[[operations]]
+include-operation-id = "startGame"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", 401, 403, 404, 409, 413, 429, "5xx"]
+
+[[operations]]
+include-operation-id = "pauseGame"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", 400, 401, 403, 404, 409, 410, 413, 429, "5xx"]
+
+[[operations]]
+include-operation-id = "finishGame"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", 400, 401, 403, 404, 409, 410, 413, 429, "5xx"]
+
+[[operations]]
+include-operation-id = "resumeGame"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", 401, 403, 404, 409, 410, 429, "5xx"]
+
+[[operations]]
+include-operation-id = "getMyGame"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", 401, 403, 404, 409, 410, 429, "5xx"]

@@ -111,6 +111,17 @@ paths:
             schema:
               type: object
               additionalProperties: false
+              oneOf:
+                - required: [levelId]
+                  properties:
+                    kind:
+                      enum: [free]
+                - required: [kind]
+                  properties:
+                    kind:
+                      enum: [daily]
+                  not:
+                    required: [levelId]
               properties:
                 kind:
                   type: string
@@ -285,6 +296,7 @@ components:
       schema:
         type: integer
         minimum: 1
+        maximum: 9007199254740991
         default: 1
     PageSize:
       in: query
@@ -389,6 +401,7 @@ components:
         page:
           type: integer
           minimum: 1
+          maximum: 9007199254740991
         pageSize:
           type: integer
           minimum: 1

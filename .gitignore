@@ -33,3 +33,6 @@ backend/data/
 *.sqlite-shm
 *.sqlite-wal
 artifacts/
+.schemathesis/
+.hypothesis/
+__pycache__/
