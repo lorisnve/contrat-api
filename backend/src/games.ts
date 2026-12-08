@@ -33,7 +33,8 @@ interface RecordData extends Game { activeSince: number | null; elapsed: number;
 interface Row { data: string }
 export interface HubIntegration {
   url: string;
-  token: string;
+  gameKey: string;
+  tokenForPlayer(playerId: string): string | Promise<string>;
   // Adapter to the real, separately supplied hub v1 schema.
   payload(game: Readonly<Game>): State;
 }
@@ -220,8 +221,11 @@ export class GameService {
         const record = read(this.db.prepare('SELECT data FROM games WHERE id=?').get(job.game_id))!;
         const game = present(record, now);
         const payload = { ...hub.payload(game), durationMs: game.durationMs };
+        const playerToken = await hub.tokenForPlayer(game.playerId);
+        if (!playerToken || !hub.gameKey) throw new Error('Identifiants hub indisponibles');
         const response = await fetch(hub.url, { method: 'POST', redirect: 'error',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hub.token}`, 'Idempotency-Key': game.id },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${playerToken}`,
+            'X-Game-Key': hub.gameKey, 'Idempotency-Key': game.id },
           body: JSON.stringify(payload), signal: AbortSignal.timeout(5_000) });
         await response.body?.cancel();
         if (!response.ok) throw new Error('Hub indisponible');

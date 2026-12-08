@@ -42,6 +42,15 @@ def scenarios():
     ranking = call('/games/leaderboard', query={'scope': 'general'})
     assert ranking['items'][0]['gameId'] == game['id']
     print('All 8 new operations exercised with successful schema-validated responses.', flush=True)
+    session_schema = schemathesis.openapi.from_path(BACKEND / 'contracts/session.openapi.yaml')
+    session_case = session_schema['/session']['POST'].Case(media_type='application/json', body={'fsqToken': 'contract-test-token'})
+    response = session_case.call(base_url='http://127.0.0.1:4000/api', timeout=5)
+    assert response.status_code == 200
+    session_case.validate_response(response)
+    logout = session_schema['/session']['DELETE'].Case()
+    response = logout.call(base_url='http://127.0.0.1:4000/api', timeout=5)
+    assert response.status_code == 204
+    logout.validate_response(response)
 
 
 def main():
@@ -65,9 +74,10 @@ def main():
                         raise RuntimeError('Contract server readiness timed out')
                     time.sleep(0.2)
             scenarios()
-            for name in ['classement-v1', 'seance-05.openapi']:
+            for name in ['classement-v1', 'seance-05.openapi', 'session.openapi']:
+                url = 'http://127.0.0.1:4000/api' if name == 'session.openapi' else BASE
                 subprocess.run([sys.executable, '-c', 'from schemathesis.cli import schemathesis; schemathesis()', 'run',
-                                str(BACKEND / f'contracts/{name}.yaml'), '--url', BASE,
+                                str(BACKEND / f'contracts/{name}.yaml'), '--url', url,
                                 '--header', 'Authorization: Bearer contract-test-token',
                                 '--checks', 'all', '--max-examples', '20', '--seed', '20261208',
                                 '--phases', 'examples,coverage,fuzzing', '--max-failures', '5',

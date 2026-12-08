@@ -5,7 +5,7 @@ import sampler from 'openapi-sampler';
 
 const root = new URL('../', import.meta.url);
 await mkdir(new URL('generated/', root), { recursive: true });
-for (const name of ['classement-v1', 'seance-05']) {
+for (const name of ['classement-v1', 'seance-05', 'session.openapi']) {
   const source = new URL(`contracts/${name === 'seance-05' ? 'seance-05.openapi' : name}.yaml`, root);
   const text = await readFile(source, 'utf8');
   const spec = parse(text);
@@ -20,7 +20,7 @@ for (const name of ['classement-v1', 'seance-05']) {
       const [status, definition] = Object.entries(operation.responses).find(([s]) => /^2\d\d$/.test(s));
       const response = resolve(definition);
       const schema = response.content?.['application/json']?.schema;
-      mocks[operation.operationId] = { method: method.toUpperCase(), path: '/api/v1' + path,
+      mocks[operation.operationId] = { method: method.toUpperCase(), path: spec.servers[0].url + path,
         status: Number(status), body: schema ? sampler.sample(schema, {}, spec) : null };
     }
   }

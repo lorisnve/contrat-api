@@ -137,7 +137,8 @@ test('hub : pas d’envoi à la pause, retry durable après panne et redémarrag
       res.writeHead(status, { 'Content-Type': 'application/json' }); res.end('{}'); });
   }).listen(0, '127.0.0.1');
   await once(hubServer, 'listening');
-  const hub: HubIntegration = { url: address(hubServer) + '/api/v1/scores', token: 'test-only',
+  const hub: HubIntegration = { url: address(hubServer) + '/api/v1/scores', gameKey: 'fixture-key',
+    tokenForPlayer: player => { assert.equal(player, 'p_1'); return 'fixture-player-token'; },
     payload: game => ({ gameId: 'fixture-game', level: 1, score: game.score }) };
   try {
     const game = service.start('p_1', free);
